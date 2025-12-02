@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>kNN Simulation</title>
+<style>
+    body { font-family: Arial, sans-serif; }
+    canvas { border: 1px solid #000; margin-top: 20px; }
+    .controls { margin-top: 20px; }
+    .button { padding: 8px 15px; margin: 5px; cursor: pointer; }
+    .metrics { margin-top: 20px; }
+</style>
+</head>
+<body>
+
+<h1>k-Nearest Neighbors Simulation</h1>
+
+<div class="controls">
+    <label>K:</label>
+    <input type="number" id="kValue" min="2" max="15" value="3">
+
+    <button onclick="initializeTrainingData()">Initialize</button>
+    <button onclick="enableQueryPlacement()">Place Query Point</button>
+    <button onclick="classifyPoint()">Classify Point</button>
+    <button onclick="resetCanvas()">Reset</button>
+
+    <label>Mode:</label>
+    <select id="modeSelect" onchange="changeMode()">
+        <option value="classification">Classification</option>
+        <option value="regression">Regression</option>
+    </select>
+
+    <label>Distance:</label>
+    <select id="metricSelect" onchange="changeMetric()">
+        <option value="euclidean">Euclidean</option>
+        <option value="manhattan">Manhattan</option>
+    </select>
+</div>
+
+<canvas id="canvas" width="600" height="400"></canvas>
+
+<div class="metrics">
+    <p><b>Confusion Matrix (Classification)</b></p>
+    <pre id="confusionMatrix">No predictions yet.</pre>
+
+    <p><b>MSE (Regression)</b>: <span id="mse">0</span></p>
+</div>
+
+<script>
+/* GLOBAL VARIABLES */
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+
+let trainingData = [];
+let queryPoint = null;
+let placingQuery = false;
+
+let mode = "classification";
+let metric = "euclidean";
+
+/* CONFUSION MATRIX STORAGE */
+let confusion = {}; // { trueClass: { predictedClass: count } }
+
+/* REGRESSION MSE */
+let sumSquaredErrors = 0;
+let mseCount = 0;
+
+/* EVENT: CLICK ON CANVAS */
+canvas.addEventListener('click', function(event) {
+    const rect = canvas.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+
+    // If user is placing query point
+    if (placingQuery) {
+        queryPoint = { x, y };
+        placingQuery = false;
+        drawCanvas();
+        return;
+    }
+
+    // Otherwise add training point
+    if (mode === "classification") {
+        let label = prompt("Enter class label (e.g., red, blue, green):");
+        if (!label) return;
+        trainingData.push({ x, y, label });
+    } else {
+        let val = parseFloat(prompt("Enter Y value (regression):"));
+        if (isNaN(val)) return;
+        trainingData.push({ x, y, value: val });
+    }
+
+    drawCanvas();
+});
+
+/* ENABLE PLACEMENT OF QUERY POINT */
+function enableQueryPlacement() {
+    placingQuery = true;
+    alert("Click anywhere on canvas to place query point.");
+}
+
+/* RESET EVERYTHING */
+function resetCanvas() {
+    trainingData = [];
+    queryPoint = null;
+    placingQuery = false;
+
+    confusion = {};
+    sumSquaredErrors = 0;
+    mseCount = 0;
+
+    updateMetrics();
+    drawCanvas();
+}
+
+/* INITIALIZE (CLEAR TRAINING POINTS ONLY) */
+function initializeTrainingData() {
+    trainingData = [];
+    updateMetrics();
+    drawCanvas();
+}
+
+/* MODE CHANGE */
+function changeMode() {
+    mode = document.getElementById("modeSelect").value;
+    resetCanvas();
+}
+
+/* METRIC CHANGE */
+function changeMetric() {
+    metric = document.getElementById("metricSelect").value;
+}
+
+/* CLASSIFICATION BUTTON */
+function classifyPoint() {
+    if (!queryPoint) {
+        alert("Place a query point first.");
+        return;
+    }
+    if (trainingData.length < 1) {
+        alert("Add training data first.");
+        return;
+    }
+
+    const neighbors = getNearestNeighbors(queryPoint);
+    let prediction;
+
+    if (mode === "classification") {
+        prediction = classify(neighbors);
+        alert("Predicted Class = " + prediction);
+
+        let truth = prompt("Enter TRUE class for evaluation:");
+        if (truth) updateConfusionMatrix(truth, prediction);
+
+    } else {
+        prediction = predict(neighbors);
+        alert("Predicted Value = " + prediction);
+
+        let truth = parseFloat(prompt("Enter TRUE Y value:"));
+        if (!isNaN(truth)) updateMSE(truth, prediction);
+    }
+
+    updateMetrics();
+    drawCanvas();
+}
+
+/* GET NEAREST NEIGHBORS */
+function getNearestNeighbors(q) {
+    let k = parseInt(document.getElementById("kValue").value);
+
+    const dists = trainingData.map(p => ({
+        point: p,
+        dist: metric === "euclidean"
+            ? Math.hypot(q.x - p.x, q.y - p.y)
+            : Math.abs(q.x - p.x) + Math.abs(q.y - p.y)
+    }));
+
+    dists.sort((a, b) => a.dist - b.dist);
+    return dists.slice(0, k).map(d => d.point);
+}
+
+/* MAJORITY VOTE CLASSIFICATION */
+function classify(neighbors) {
+    const freq = {};
+    neighbors.forEach(n => freq[n.label] = (freq[n.label] || 0) + 1);
+    return Object.keys(freq).reduce((a, b) => freq[a] > freq[b] ? a : b);
+}
+
+/* REGRESSION PREDICTION */
+function predict(neighbors) {
+    let sum = 0;
+    neighbors.forEach(n => sum += n.value);
+    return sum / neighbors.length;
+}
+
+/* UPDATE CONFUSION MATRIX */
+function updateConfusionMatrix(truth, pred) {
+    if (!confusion[truth]) confusion[truth] = {};
+    confusion[truth][pred] = (confusion[truth][pred] || 0) + 1;
+}
+
+/* UPDATE MSE */
+function updateMSE(trueVal, predVal) {
+    sumSquaredErrors += (predVal - trueVal) ** 2;
+    mseCount++;
+}
+
+/* DISPLAY METRICS */
+function updateMetrics() {
+    const cm = document.getElementById("confusionMatrix");
+    const mseEl = document.getElementById("mse");
+
+    if (mode === "classification") {
+        let text = "";
+
+        for (let t in confusion) {
+            for (let p in confusion[t]) {
+                text += `True ${t} → Pred ${p}: ${confusion[t][p]}\n`;
+            }
+        }
+
+        cm.textContent = text || "No predictions yet.";
+        mseEl.textContent = "N/A";
+    } else {
+        cm.textContent = "N/A";
+        mseEl.textContent = mseCount > 0 
+            ? (sumSquaredErrors / mseCount).toFixed(4)
+            : "0";
+    }
+}
+
+/* DRAWING CANVAS */
+function drawCanvas() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    trainingData.forEach(p => {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+
+        if (mode === "classification") ctx.fillStyle = p.label;
+        else ctx.fillStyle = "green";
+
+        ctx.fill();
+    });
+
+    if (queryPoint) {
+        ctx.beginPath();
+        ctx.arc(queryPoint.x, queryPoint.y, 7, 0, Math.PI * 2);
+        ctx.fillStyle = "black";
+        ctx.fill();
+    }
+}
+
+</script>
+
+</body>
+</html>

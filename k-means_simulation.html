@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>K-Means Clustering Simulation</title>
+    <style>
+        body { font-family: Arial, sans-serif; }
+        canvas { border: 1px solid #000; margin-top: 20px; }
+        .controls { margin-top: 20px; }
+        .metrics { margin-top: 20px; }
+        .button { padding: 10px 20px; margin: 10px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h1>K-Means Clustering Simulation</h1>
+
+    <!-- Controls -->
+    <div class="controls">
+        <label for="kValue">Select K (Clusters):</label>
+        <input type="number" id="kValue" min="2" max="8" value="3">
+        <button class="button" onclick="initializeClusters()">Initialize</button>
+        <button class="button" onclick="stepIteration()">Step</button>
+        <button class="button" onclick="runIterations()">Run</button>
+        <button class="button" onclick="resetCanvas()">Reset</button>
+        <label for="methodSelect">Initialization Method:</label>
+        <select id="methodSelect">
+            <option value="random">Random</option>
+            <option value="kmeans++">K-Means++</option>
+            <option value="manual">Manual</option>
+        </select>
+    </div>
+
+    <!-- Canvas for plot -->
+    <canvas id="canvas" width="600" height="400"></canvas>
+
+    <!-- Metrics -->
+    <div class="metrics">
+        <p>WCSS: <span id="wcss">0</span></p>
+        <p>Silhouette Score: <span id="silhouetteScore">0</span></p>
+        <p>Iteration: <span id="iterationCount">0</span></p>
+    </div>
+
+    <script>
+        // Global variables
+        const canvas = document.getElementById("canvas");
+        const ctx = canvas.getContext("2d");
+        let points = [];
+        let centroids = [];
+        let k = 3;
+        let method = "random";
+        let iteration = 0;
+
+        // Event listener for clicking to add points
+        canvas.addEventListener('click', function(event) {
+            const rect = canvas.getBoundingClientRect();
+            const x = event.clientX - rect.left;
+            const y = event.clientY - rect.top;
+            points.push({ x, y, cluster: -1 });
+            drawCanvas();
+        });
+
+        // Add right-click listener to remove points
+        canvas.addEventListener('contextmenu', function(event) {
+            event.preventDefault(); // Prevent the default right-click context menu
+            const rect = canvas.getBoundingClientRect();
+            const x = event.clientX - rect.left;
+            const y = event.clientY - rect.top;
+            
+            // Find the closest point to the right-clicked location
+            let closestPointIndex = -1;
+            let minDist = Infinity;
+            points.forEach((point, index) => {
+                const dist = Math.sqrt(Math.pow(point.x - x, 2) + Math.pow(point.y - y, 2));
+                if (dist < minDist) {
+                    minDist = dist;
+                    closestPointIndex = index;
+                }
+            });
+
+            // Remove the closest point
+            if (closestPointIndex > -1) {
+                points.splice(closestPointIndex, 1);
+            }
+
+            drawCanvas();  // Re-render the canvas with updated points
+        });
+
+        // Initialize centroids based on selected method
+        function initializeClusters() {
+            centroids = [];
+            if (method === "random") {
+                for (let i = 0; i < k; i++) {
+                    centroids.push({ x: Math.random() * canvas.width, y: Math.random() * canvas.height });
+                }
+            } else if (method === "kmeans++") {
+                // Implement K-Means++ initialization logic (simplified here)
+                for (let i = 0; i < k; i++) {
+                    centroids.push({ x: Math.random() * canvas.width, y: Math.random() * canvas.height });
+                }
+            } else if (method === "manual") {
+                // Manual placement of centroids - simulate manual placing for simplicity
+                alert("Manual placement not yet implemented in this demo.");
+            }
+            iteration = 0;
+            drawCanvas();
+        }
+
+        // Step iteration
+        function stepIteration() {
+            if (points.length < k) {
+                alert("Please add at least " + k + " points.");
+                return;
+            }
+            assignPointsToCentroids();
+            updateCentroids();
+            iteration++;
+            document.getElementById("iterationCount").textContent = iteration;
+            drawCanvas();
+            updateMetrics();  // Update silhouette score
+        }
+
+        // Run iterations automatically
+        function runIterations() {
+            const interval = setInterval(function() {
+                if (iteration < 100) {  // Run for a max of 100 iterations
+                    stepIteration();
+                } else {
+                    clearInterval(interval);
+                }
+            }, 1000);
+        }
+
+        // Reset canvas and clear points/centroids
+        function resetCanvas() {
+            points = [];
+            centroids = [];
+            iteration = 0;
+            document.getElementById("iterationCount").textContent = iteration;
+            document.getElementById("wcss").textContent = 0;
+            document.getElementById("silhouetteScore").textContent = 0;
+            drawCanvas();
+        }
+
+        // Assign points to nearest centroids
+        function assignPointsToCentroids() {
+            points.forEach(point => {
+                let closestCentroid = -1;
+                let minDist = Infinity;
+                centroids.forEach((centroid, index) => {
+                    const dist = Math.sqrt(Math.pow(point.x - centroid.x, 2) + Math.pow(point.y - centroid.y, 2));
+                    if (dist < minDist) {
+                        minDist = dist;
+                        closestCentroid = index;
+                    }
+                });
+                point.cluster = closestCentroid;
+            });
+        }
+
+        // Update centroids based on points assigned to them
+        function updateCentroids() {
+            centroids.forEach((centroid, index) => {
+                let sumX = 0;
+                let sumY = 0;
+                let count = 0;
+                points.forEach(point => {
+                    if (point.cluster === index) {
+                        sumX += point.x;
+                        sumY += point.y;
+                        count++;
+                    }
+                });
+                if (count > 0) {
+                    centroid.x = sumX / count;
+                    centroid.y = sumY / count;
+                }
+            });
+        }
+
+        // Draw the canvas with points and centroids
+        function drawCanvas() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw points
+            points.forEach(point => {
+                ctx.beginPath();
+                ctx.arc(point.x, point.y, 5, 0, 2 * Math.PI);
+                ctx.fillStyle = point.cluster === -1 ? 'black' : ['red', 'green', 'blue', 'purple', 'orange'][point.cluster % 5];
+                ctx.fill();
+            });
+
+            // Draw centroids
+            centroids.forEach(centroid => {
+                ctx.beginPath();
+                ctx.arc(centroid.x, centroid.y, 10, 0, 2 * Math.PI);
+                ctx.fillStyle = 'black';
+                ctx.fill();
+            });
+
+            // Calculate WCSS
+            const wcss = calculateWCSS();
+            document.getElementById("wcss").textContent = wcss.toFixed(2);
+        }
+
+        // Calculate Within-Cluster Sum of Squares (WCSS)
+        function calculateWCSS() {
+            let wcss = 0;
+            points.forEach(point => {
+                const centroid = centroids[point.cluster];
+                const dist = Math.sqrt(Math.pow(point.x - centroid.x, 2) + Math.pow(point.y - centroid.y, 2));
+                wcss += Math.pow(dist, 2);
+            });
+            return wcss;
+        }
+
+        // Calculate Silhouette Score
+        function calculateSilhouetteScore() {
+            let totalScore = 0;
+            points.forEach(point => {
+                const sameClusterPoints = points.filter(p => p.cluster === point.cluster);
+                const otherClusterPoints = points.filter(p => p.cluster !== point.cluster);
+
+                // Calculate 'a' (average distance to points in the same cluster)
+                let a = 0;
+                sameClusterPoints.forEach(p => {
+                    if (p !== point) {
+                        a += Math.sqrt(Math.pow(p.x - point.x, 2) + Math.pow(p.y - point.y, 2));
+                    }
+                });
+                a /= sameClusterPoints.length - 1;
+
+                // Calculate 'b' (average distance to points in the nearest cluster)
+                let b = Infinity;
+                otherClusterPoints.forEach(p => {
+                    let dist = Math.sqrt(Math.pow(p.x - point.x, 2) + Math.pow(p.y - point.y, 2));
+                    if (dist < b) b = dist;
+                });
+
+                // Calculate silhouette score for this point
+                const score = (b - a) / Math.max(a, b);
+                totalScore += score;
+            });
+
+            // Return average Silhouette score
+            return totalScore / points.length;
+        }
+
+        // Update the display of the Silhouette Score
+        function updateMetrics() {
+            const silhouetteScore = calculateSilhouetteScore();
+            document.getElementById("silhouetteScore").textContent = silhouetteScore.toFixed(2);
+        }
+
+    </script>
+</body>
+</html>

@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Neural Network Simulation</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 10px;
+    }
+    h1 {
+      margin-bottom: 5px;
+    }
+    .layout {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+    .left-panel, .right-panel {
+      flex: 1 1 380px;
+      min-width: 360px;
+    }
+    #mainCanvas, #lossCanvas {
+      border: 1px solid #333;
+      background: #fafafa;
+      margin-top: 10px;
+    }
+    .controls {
+      margin-top: 10px;
+      padding: 10px;
+      border: 1px solid #ccc;
+      background: #f9f9f9;
+      border-radius: 4px;
+    }
+    .controls label {
+      display: inline-block;
+      margin-right: 5px;
+      margin-top: 4px;
+    }
+    .controls input, .controls select, .controls button {
+      margin: 3px 5px 3px 0;
+    }
+    .metrics {
+      margin-top: 10px;
+      padding: 10px;
+      border: 1px solid #ccc;
+      background: #fdfdfd;
+      border-radius: 4px;
+    }
+    #helpBox {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 4px;
+      border: 1px solid #ccc;
+      background: #fefefe;
+      max-height: 260px;
+      overflow-y: auto;
+      font-size: 0.9em;
+    }
+    .network-panel {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 4px;
+      border: 1px solid #ccc;
+      background: #fcfcff;
+    }
+  </style>
+</head>
+<body>
+<h1>Neural Network Simulation (Classification & Regression)</h1>
+
+<div class="layout">
+  <div class="left-panel">
+    <div>
+      <strong>Data & Predictions</strong>
+      <canvas id="mainCanvas" width="500" height="400"></canvas>
+    </div>
+    <div class="controls">
+      <div>
+        <label>Mode:</label>
+        <select id="modeSelect">
+          <option value="classification">Classification</option>
+          <option value="regression">Regression</option>
+        </select>
+
+        <label>Hidden Neurons:</label>
+        <input type="number" id="hiddenNeurons" min="1" max="10" value="4" style="width:60px">
+
+        <label>Activation:</label>
+        <select id="activationSelect">
+          <option value="relu">ReLU</option>
+          <option value="sigmoid">Sigmoid</option>
+          <option value="tanh">Tanh</option>
+        </select>
+      </div>
+      <div>
+        <label>Learning Rate:</label>
+        <input type="number" id="lrInput" step="0.001" value="0.05" style="width:70px">
+
+        <label>Epochs per Train:</label>
+        <input type="number" id="epochsInput" min="1" max="500" value="50" style="width:70px">
+      </div>
+      <div>
+        <button id="generateBtn">Generate Data</button>
+        <button id="initNetBtn">Init Network</button>
+        <button id="stepBtn">Step (1 epoch)</button>
+        <button id="trainBtn">Train</button>
+        <button id="resetBtn">Reset All</button>
+      </div>
+      <small>Tip: Click on the plot after training to see predictions for new points.</small>
+    </div>
+
+    <div class="metrics">
+      <strong>Metrics</strong>
+      <p>Epoch: <span id="epochDisplay">0</span></p>
+      <p>Loss: <span id="lossDisplay">N/A</span></p>
+      <p>Accuracy (Classification): <span id="accDisplay">N/A</span></p>
+      <p>Average Error (Regression): <span id="errDisplay">N/A</span></p>
+    </div>
+
+    <div>
+      <strong>Loss Curve</strong>
+      <canvas id="lossCanvas" width="500" height="200"></canvas>
+    </div>
+  </div>
+
+  <div class="right-panel">
+    <div class="network-panel">
+      <strong>Network Architecture</strong>
+      <canvas id="netCanvas" width="350" height="260"></canvas>
+    </div>
+    <div id="helpBox">
+      <strong>How this simulation works</strong>
+      <p>
+        This is a small fully connected feedforward neural network with:
+        <ul>
+          <li>2 input neurons (for 2D data)</li>
+          <li>1 hidden layer with adjustable neuron count</li>
+          <li>1 output neuron</li>
+        </ul>
+      </p>
+      <p>
+        In <b>Classification mode</b>, the network tries to separate two classes of 2D points.
+        The output is passed through a sigmoid function and interpreted as a probability.
+      </p>
+      <p>
+        In <b>Regression mode</b>, the network learns to fit a 1D curve (e.g., noisy sine wave).
+        The output is linear and we use mean squared error as the loss.
+      </p>
+      <p>
+        <b>Forward propagation</b> passes each input through layers using weights, biases and activation functions.<br>
+        <b>Backpropagation</b> computes gradients of the loss with respect to weights using the chain rule and updates them via gradient descent.
+      </p>
+      <p>
+        Use the controls to:
+        <ul>
+          <li>Switch between modes</li>
+          <li>Set the number of hidden neurons</li>
+          <li>Choose an activation (ReLU, Sigmoid, Tanh)</li>
+          <li>Set the learning rate and epochs per training run</li>
+          <li>Generate new datasets, initialize the network, step training, or train for multiple epochs</li>
+        </ul>
+      </p>
+      <p>
+        After training, click on the main plot to see how the network predicts for new inputs.
+      </p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ====== Utility functions ====== */
+function randn() {
+  // simple Gaussian using Box-Muller
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+}
+
+/* Activation functions */
+function actFunc(x, type) {
+  if (type === 'relu') return Math.max(0, x);
+  if (type === 'sigmoid') return 1 / (1 + Math.exp(-x));
+  if (type === 'tanh') return Math.tanh(x);
+  return x;
+}
+function actDeriv(x, type) {
+  if (type === 'relu') return x > 0 ? 1 : 0;
+  if (type === 'sigmoid') {
+    const s = 1 / (1 + Math.exp(-x));
+    return s * (s - 1) * -1; // derivative of sigmoid
+  }
+  if (type === 'tanh') {
+    const t = Math.tanh(x);
+    return 1 - t * t;
+  }
+  return 1;
+}
+
+/* ====== Global state ====== */
+const mainCanvas = document.getElementById('mainCanvas');
+const mainCtx = mainCanvas.getContext('2d');
+const lossCanvas = document.getElementById('lossCanvas');
+const lossCtx = lossCanvas.getContext('2d');
+const netCanvas = document.getElementById('netCanvas');
+const netCtx = netCanvas.getContext('2d');
+
+let mode = 'classification';
+let data = []; // {x: [x1, x2], y: target}
+let epoch = 0;
+let lossHistory = [];
+let currentLoss = null;
+let currentAcc = null;
+let currentErr = null;
+
+/* Network parameters (single hidden layer) */
+let inputSize = 2;
+let hiddenSize = 4;
+let outputSize = 1;
+let activationType = 'relu';
+let learningRate = 0.05;
+
+let W1 = [];
+let b1 = [];
+let W2 = [];
+let b2 = [];
+
+/* ====== Data generation ====== */
+function generateClassificationData() {
+  data = [];
+  // XOR-like pattern
+  for (let i = 0; i < 200; i++) {
+    let x1 = Math.random() * 2 - 1;  // -1 to 1
+    let x2 = Math.random() * 2 - 1;
+    let y = (x1 * x2 > 0) ? 1 : 0; // XOR-ish
+    data.push({x: [x1, x2], y});
+  }
+}
+
+function generateRegressionData() {
+  data = [];
+  for (let i = 0; i < 200; i++) {
+    let x1 = Math.random() * 2 - 1; // -1 to 1
+    let yTrue = Math.sin(2 * Math.PI * x1) + 0.1 * randn();
+    data.push({x: [x1, 0], y: yTrue});
+  }
+}
+
+/* ====== Network initialization ====== */
+function initNetwork() {
+  hiddenSize = parseInt(document.getElementById('hiddenNeurons').value) || 4;
+  activationType = document.getElementById('activationSelect').value;
+  learningRate = parseFloat(document.getElementById('lrInput').value) || 0.05;
+
+  W1 = [];
+  b1 = [];
+  for (let i = 0; i < hiddenSize; i++) {
+    let row = [];
+    for (let j = 0; j < inputSize; j++) {
+      row.push(randn() * 0.5);
+    }
+    W1.push(row);
+    b1.push(0);
+  }
+
+  W2 = [];
+  b2 = [0];
+  let row2 = [];
+  for (let i = 0; i < hiddenSize; i++) {
+    row2.push(randn() * 0.5);
+  }
+  W2.push(row2);
+
+  epoch = 0;
+  lossHistory = [];
+  currentLoss = null;
+  currentAcc = null;
+  currentErr = null;
+  updateMetrics();
+  drawNetwork();
+}
+
+/* ====== Forward pass ====== */
+function forward(xVec) {
+  // xVec: [x1, x2]
+  let z1 = new Array(hiddenSize).fill(0);
+  let a1 = new Array(hiddenSize).fill(0);
+  for (let i = 0; i < hiddenSize; i++) {
+    let sum = b1[i];
+    for (let j = 0; j < inputSize; j++) {
+      sum += W1[i][j] * xVec[j];
+    }
+    z1[i] = sum;
+    a1[i] = actFunc(sum, activationType);
+  }
+  let z2 = b2[0];
+  for (let i = 0; i < hiddenSize; i++) {
+    z2 += W2[0][i] * a1[i];
+  }
+
+  let yHat;
+  if (mode === 'classification') {
+    yHat = 1 / (1 + Math.exp(-z2)); // sigmoid
+  } else {
+    yHat = z2; // linear output for regression
+  }
+  return {z1, a1, z2, yHat};
+}
+
+/* ====== Training: one epoch over data ====== */
+function trainOneEpoch() {
+  if (data.length === 0) return;
+
+  learningRate = parseFloat(document.getElementById('lrInput').value) || 0.05;
+
+  // Gradients
+  let dW1 = Array.from({length: hiddenSize}, () => new Array(inputSize).fill(0));
+  let db1 = new Array(hiddenSize).fill(0);
+  let dW2 = [new Array(hiddenSize).fill(0)];
+  let db2 = [0];
+
+  let totalLoss = 0;
+  let correct = 0;
+  let totalError = 0;
+
+  data.forEach(sample => {
+    const x = sample.x;
+    const y = sample.y;
+
+    const {z1, a1, z2, yHat} = forward(x);
+
+    let loss;
+    let dL_dyHat;
+
+    if (mode === 'classification') {
+      // binary cross-entropy-like gradient
+      loss = -(y * Math.log(yHat + 1e-8) + (1 - y) * Math.log(1 - yHat + 1e-8));
+      dL_dyHat = (yHat - y) / ((yHat) * (1 - yHat) + 1e-8); // simplified
+      const predClass = yHat >= 0.5 ? 1 : 0;
+      if (predClass === y) correct++;
+    } else {
+      // regression MSE
+      loss = (yHat - y) * (yHat - y);
+      dL_dyHat = 2 * (yHat - y);
+      totalError += Math.abs(yHat - y);
+    }
+
+    totalLoss += loss;
+
+    // Backprop
+    const dyHat_dz2 = (mode === 'classification') ? yHat * (1 - yHat) : 1;
+    const dL_dz2 = dL_dyHat * dyHat_dz2;
+
+    // dW2, db2
+    for (let i = 0; i < hiddenSize; i++) {
+      dW2[0][i] += dL_dz2 * a1[i];
+    }
+    db2[0] += dL_dz2;
+
+    // hidden layer
+    for (let i = 0; i < hiddenSize; i++) {
+      const dL_da1 = dL_dz2 * W2[0][i];
+      const da1_dz1 = actDeriv(z1[i], activationType);
+      const dL_dz1 = dL_da1 * da1_dz1;
+      for (let j = 0; j < inputSize; j++) {
+        dW1[i][j] += dL_dz1 * x[j];
+      }
+      db1[i] += dL_dz1;
+    }
+  });
+
+  const n = data.length;
+  const lr = learningRate;
+
+  // Update weights
+  for (let i = 0; i < hiddenSize; i++) {
+    for (let j = 0; j < inputSize; j++) {
+      W1[i][j] -= lr * (dW1[i][j] / n);
+    }
+    b1[i] -= lr * (db1[i] / n);
+  }
+
+  for (let i = 0; i < hiddenSize; i++) {
+    W2[0][i] -= lr * (dW2[0][i] / n);
+  }
+  b2[0] -= lr * (db2[0] / n);
+
+  epoch++;
+  currentLoss = totalLoss / n;
+  lossHistory.push(currentLoss);
+
+  if (mode === 'classification') {
+    currentAcc = correct / n;
+    currentErr = null;
+  } else {
+    currentAcc = null;
+    currentErr = totalError / n;
+  }
+
+  updateMetrics();
+  drawNetwork();
+  drawData();
+  drawLoss();
+}
+
+/* ====== Drawing functions ====== */
+function xToCanvas(x1) {
+  // map -1..1 to 20..480
+  return 250 + x1 * 200;
+}
+function yToCanvas(x2) {
+  // for classification: x2 in -1..1, invert y axis
+  return 200 - x2 * 150;
+}
+function yRegToCanvas(y) {
+  // regression y range approx -2..2
+  return 200 - y * 50;
+}
+
+function drawData() {
+  mainCtx.clearRect(0, 0, mainCanvas.width, mainCanvas.height);
+  mainCtx.fillStyle = '#ffffff';
+  mainCtx.fillRect(0, 0, mainCanvas.width, mainCanvas.height);
+
+  // axes
+  mainCtx.strokeStyle = '#ddd';
+  mainCtx.beginPath();
+  mainCtx.moveTo(0, 200);
+  mainCtx.lineTo(500, 200);
+  mainCtx.moveTo(250, 0);
+  mainCtx.lineTo(250, 400);
+  mainCtx.stroke();
+
+  if (mode === 'classification') {
+    data.forEach(p => {
+      const cx = xToCanvas(p.x[0]);
+      const cy = yToCanvas(p.x[1]);
+      mainCtx.beginPath();
+      mainCtx.arc(cx, cy, 4, 0, Math.PI * 2);
+      mainCtx.fillStyle = p.y === 1 ? 'red' : 'blue';
+      mainCtx.fill();
+    });
+  } else {
+    // regression: plot data and, if trained, network prediction curve
+    mainCtx.strokeStyle = '#888';
+    data.forEach(p => {
+      const cx = xToCanvas(p.x[0]);
+      const cy = yRegToCanvas(p.y);
+      mainCtx.beginPath();
+      mainCtx.arc(cx, cy, 3, 0, Math.PI * 2);
+      mainCtx.fillStyle = '#0066cc';
+      mainCtx.fill();
+    });
+
+    // draw predicted curve if network initialized
+    if (W1.length > 0) {
+      mainCtx.strokeStyle = '#dd0000';
+      mainCtx.beginPath();
+      let first = true;
+      for (let xi = -1; xi <= 1.001; xi += 0.02) {
+        const {yHat} = forward([xi, 0]);
+        const cx = xToCanvas(xi);
+        const cy = yRegToCanvas(yHat);
+        if (first) {
+          mainCtx.moveTo(cx, cy);
+          first = false;
+        } else {
+          mainCtx.lineTo(cx, cy);
+        }
+      }
+      mainCtx.stroke();
+    }
+  }
+}
+
+function drawLoss() {
+  lossCtx.clearRect(0, 0, lossCanvas.width, lossCanvas.height);
+  lossCtx.fillStyle = '#ffffff';
+  lossCtx.fillRect(0, 0, lossCanvas.width, lossCanvas.height);
+
+  if (lossHistory.length < 2) return;
+
+  const maxEpoch = lossHistory.length - 1;
+  const maxLoss = Math.max(...lossHistory);
+  const minLoss = Math.min(...lossHistory);
+
+  function exToCanvas(e) {
+    return (e / maxEpoch) * (lossCanvas.width - 40) + 20;
+  }
+  function lossToCanvas(l) {
+    if (maxLoss === minLoss) return lossCanvas.height / 2;
+    const t = (l - minLoss) / (maxLoss - minLoss);
+    return lossCanvas.height - 20 - t * (lossCanvas.height - 40);
+  }
+
+  lossCtx.strokeStyle = '#333';
+  lossCtx.beginPath();
+  lossCtx.moveTo(exToCanvas(0), lossToCanvas(lossHistory[0]));
+  for (let i = 1; i < lossHistory.length; i++) {
+    lossCtx.lineTo(exToCanvas(i), lossToCanvas(lossHistory[i]));
+  }
+  lossCtx.stroke();
+}
+
+function drawNetwork() {
+  netCtx.clearRect(0, 0, netCanvas.width, netCanvas.height);
+  const width = netCanvas.width;
+  const height = netCanvas.height;
+
+  // positions
+  const inX = 60;
+  const hidX = 170;
+  const outX = 280;
+  const inY1 = height / 2 - 20;
+  const inY2 = height / 2 + 20;
+
+  const hiddenYs = [];
+  const spacing = 40;
+  const startY = height / 2 - (hiddenSize - 1) * spacing / 2;
+  for (let i = 0; i < hiddenSize; i++) {
+    hiddenYs.push(startY + i * spacing);
+  }
+  const outY = height / 2;
+
+  // connections input -> hidden
+  netCtx.lineWidth = 1;
+  for (let i = 0; i < hiddenSize; i++) {
+    const hy = hiddenYs[i];
+    // from input 1
+    let w1 = W1[i][0] || 0;
+    netCtx.strokeStyle = `rgba(0,0,0,${0.2 + Math.min(Math.abs(w1),2)/4})`;
+    netCtx.beginPath();
+    netCtx.moveTo(inX, inY1);
+    netCtx.lineTo(hidX, hy);
+    netCtx.stroke();
+    // from input 2
+    let w2 = W1[i][1] || 0;
+    netCtx.strokeStyle = `rgba(0,0,0,${0.2 + Math.min(Math.abs(w2),2)/4})`;
+    netCtx.beginPath();
+    netCtx.moveTo(inX, inY2);
+    netCtx.lineTo(hidX, hy);
+    netCtx.stroke();
+  }
+
+  // connections hidden -> output
+  for (let i = 0; i < hiddenSize; i++) {
+    const hy = hiddenYs[i];
+    let w = W2[0][i] || 0;
+    netCtx.strokeStyle = `rgba(150,0,0,${0.2 + Math.min(Math.abs(w),2)/4})`;
+    netCtx.beginPath();
+    netCtx.moveTo(hidX, hy);
+    netCtx.lineTo(outX, outY);
+    netCtx.stroke();
+  }
+
+  // draw neurons
+  function drawNeuron(x, y, color) {
+    netCtx.beginPath();
+    netCtx.arc(x, y, 10, 0, Math.PI * 2);
+    netCtx.fillStyle = color;
+    netCtx.fill();
+    netCtx.strokeStyle = '#333';
+    netCtx.stroke();
+  }
+
+  drawNeuron(inX, inY1, '#eeeeff');
+  drawNeuron(inX, inY2, '#eeeeff');
+
+  for (let i = 0; i < hiddenSize; i++) {
+    drawNeuron(hidX, hiddenYs[i], '#e0ffe0');
+  }
+
+  drawNeuron(outX, outY, mode === 'classification' ? '#ffe0e0' : '#fff0c2');
+}
+
+/* ====== Metrics display ====== */
+function updateMetrics() {
+  document.getElementById('epochDisplay').textContent = epoch;
+  document.getElementById('lossDisplay').textContent =
+    currentLoss !== null ? currentLoss.toFixed(4) : 'N/A';
+  document.getElementById('accDisplay').textContent =
+    currentAcc !== null ? (currentAcc * 100).toFixed(2) + '%' : 'N/A';
+  document.getElementById('errDisplay').textContent =
+    currentErr !== null ? currentErr.toFixed(4) : 'N/A';
+}
+
+/* ====== Prediction on click ====== */
+mainCanvas.addEventListener('click', function (e) {
+  if (data.length === 0 || W1.length === 0) return;
+
+  const rect = mainCanvas.getBoundingClientRect();
+  const cx = e.clientX - rect.left;
+  const cy = e.clientY - rect.top;
+
+  // map canvas to input space
+  const x1 = (cx - 250) / 200;
+  let x2;
+
+  if (mode === 'classification') {
+    x2 = (200 - cy) / 150;
+    const {yHat} = forward([x1, x2]);
+    const predClass = yHat >= 0.5 ? 1 : 0;
+
+    mainCtx.beginPath();
+    mainCtx.arc(cx, cy, 6, 0, Math.PI * 2);
+    mainCtx.strokeStyle = '#000000';
+    mainCtx.lineWidth = 2;
+    mainCtx.stroke();
+    mainCtx.fillStyle = predClass === 1 ? 'red' : 'blue';
+    mainCtx.fill();
+
+  } else {
+    x2 = 0;
+    const {yHat} = forward([x1, x2]);
+    const drawY = yRegToCanvas(yHat);
+    mainCtx.beginPath();
+    mainCtx.arc(cx, drawY, 5, 0, Math.PI * 2);
+    mainCtx.fillStyle = '#00aa00';
+    mainCtx.fill();
+  }
+});
+
+/* ====== Control wiring ====== */
+document.getElementById('modeSelect').addEventListener('change', () => {
+  mode = document.getElementById('modeSelect').value;
+  epoch = 0;
+  lossHistory = [];
+  currentLoss = null;
+  currentAcc = null;
+  currentErr = null;
+  if (mode === 'classification') {
+    generateClassificationData();
+  } else {
+    generateRegressionData();
+  }
+  initNetwork();
+  drawData();
+  drawLoss();
+  drawNetwork();
+});
+
+document.getElementById('generateBtn').addEventListener('click', () => {
+  if (mode === 'classification') generateClassificationData();
+  else generateRegressionData();
+  epoch = 0;
+  lossHistory = [];
+  currentLoss = null;
+  currentAcc = null;
+  currentErr = null;
+  updateMetrics();
+  drawData();
+  drawLoss();
+});
+
+document.getElementById('initNetBtn').addEventListener('click', () => {
+  initNetwork();
+  drawData();
+  drawLoss();
+});
+
+document.getElementById('stepBtn').addEventListener('click', () => {
+  trainOneEpoch();
+});
+
+document.getElementById('trainBtn').addEventListener('click', () => {
+  const epochsToRun = parseInt(document.getElementById('epochsInput').value) || 50;
+  for (let i = 0; i < epochsToRun; i++) {
+    trainOneEpoch();
+  }
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  epoch = 0;
+  lossHistory = [];
+  currentLoss = null;
+  currentAcc = null;
+  currentErr = null;
+  data = [];
+  W1 = [];
+  b1 = [];
+  W2 = [];
+  b2 = [];
+  updateMetrics();
+  drawData();
+  drawLoss();
+  netCtx.clearRect(0, 0, netCanvas.width, netCanvas.height);
+});
+
+/* ====== Initial setup ====== */
+mode = document.getElementById('modeSelect').value;
+generateClassificationData();
+initNetwork();
+drawData();
+drawNetwork();
+
+</script>
+</body>
+</html>
